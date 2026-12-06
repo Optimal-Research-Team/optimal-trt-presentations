@@ -27,7 +27,7 @@
 </form>
 <script>
 (() => {
-  const SALT = '/4Bt8XQaKRuLCJJ0c/EmDg==', IV = '2/OF+fFnugrSqUTp', CT = 'FcFPWh61rBRvm3nzPZAuKS9iGMTxaYGPZkIBdUDeDTeC1hsR0Rj6fKokQRf6w6joxz8kTFnsHw3WFj9I0LsFCYKD5MUesmXfMbpODUXIHFm6dDkG6jkt4FrZMgPse/UAAIV/KCaEu55aZPBKbSigVbF5MBtLJrPv9Nk7KXEwWmvBw8+1qrokc2uQysyUXNOKa77ohqkACak60y0Cgt2L2kOrpf7Ju1NgGvr0XrgtgPqSXIOXNizwsSUzePmQFSrWFculalHfVjyZvGhOk+bd04xWTRc0efatiwqTj8jJn8EpnnfiAl7NVub6o0d0Zyb9dBfOIuw6k8S6bWD1tXPRB6HAtiKXvqiaolYGcCBburYsqHP3HlZdpObKX8G9FWlDP2K9xTUdPkOdo5+DjuJ3cKmmU2Q/Zh+0jQzfSaPqI/r1qcsxwvNKyjv3NaL4nbs5qyed3stbHq0/gG9SveDxMl9lA+GuGDL72uV5GCazhQ7sAdlx/jC11yJ6NPy8pwWWlzOcXjtjGN9XsbqJIxVgpiruLs4F/gDBsbcKAW4/cdCH7RcvERSgRYCT77Q1XZXwBl6aI9tTFSE=', ITER = 600000;
+  const SALT = 'qlDY/w+0RfPjPkIhioQnng==', IV = '6hXNkSiryG4mGfbu', CT = 'JH670FdPtoV6N/Qz2t1G8RInbIdRH2wyHIQ2ELkgGi5WUXHMVtichcqRy0lSVwTj6jXCGdj8NVX/7IbywTD+HAdGagtlvsuA/RvlpFt6ibO+bLVk0l7/ySDZxY9S1nbzv8W8HnemgeSqVnS8i461LrJd1rnm9TXqiPQ0xPaB0wwwCnWgd78JNrzM3gpS9CudPD7sxk48k82Kjt6TDRQXTKUfejyGu4wk+laGO+PYBPCeYxBD0Cf0Za4UnFlKDbfl3zYorVFTeAvCroVK57ZSSZQxTnrP8lRPvhx7JozcbXlxwsukF102cFzmzWVoYQPBcaE41LYOL2onUMDCivOaLosuefxjWfYpNsz+8xc8LBJwBaPG7D0Or3KfqprRVFji8re/dqED+O1WvsLsC3oVc/sINXiSewq1tphife2n4zu7c83ayw7zPlPwxRjuKAeKi+xH3QIpjo2WXIXDu/y7yQ6TrxdI89ymFNo+cJkQ6BBtbTsQuoUtS16gYVu33oW3sOUUmAr/NcZfEbwuPgog9YrDvcCYqrbfqZ+OK8cbJ82A7gEu1ozLABPtzF69tOpfrUVk6PpsCqM=', ITER = 600000;
   const KEY = 'optimal-trt-key:' + SALT;
   const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
   const text = (u8) => btoa(String.fromCharCode(...u8));
@@ -39,7 +39,12 @@
     const k = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
     return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(IV) }, k, bytes(CT)));
   }
-  const show = (html) => { document.open(); document.write(html); document.close(); };
+  // Swap the page in only once this one has finished loading: a saved key decrypts while it is still loading, and the
+  // browser then ignores document.open(), so the page was written under this form instead of replacing it (Dec 5:
+  // "the enter the team password block still floats at top of page above nav bar").
+  const loaded = () => document.readyState === 'loading'
+    ? new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true })) : Promise.resolve();
+  const show = async (html) => { await loaded(); document.open(); document.write(html); document.close(); };
   async function derive(pw) {
     const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
     return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes(SALT), iterations: ITER }, base, 256));
@@ -47,7 +52,7 @@
   const form = document.getElementById('f');
   (async () => {
     const saved = get();
-    if (saved) { try { show(await decrypt(bytes(saved))); return; } catch (e) { drop(); } }
+    if (saved) { let html = null; try { html = await decrypt(bytes(saved)); } catch (e) { drop(); } if (html !== null) { await show(html); return; } }
     form.hidden = false; document.getElementById('pw').focus();
   })();
   form.addEventListener('submit', async (e) => {
@@ -59,7 +64,7 @@
       const raw = await derive(document.getElementById('pw').value);
       const html = await decrypt(raw);
       put(text(raw), remember ? DAYS * 864e5 : HOURS * 36e5);
-      show(html);
+      await show(html);
     } catch (x) { go.disabled = false; err.hidden = false; }
   });
 })();
